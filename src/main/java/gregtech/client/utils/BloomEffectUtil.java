@@ -52,6 +52,8 @@ public class BloomEffectUtil {
 
     private static BlockRenderLayer bloom;
     private static Framebuffer bloomFBO;
+    // One mask per custom bloom batch, drawn before the translucent layer
+    private static final List<Framebuffer> MASK_FBOS = new ArrayList<>();
 
     /**
      * @return {@link BlockRenderLayer} instance for the bloom render layer.
@@ -335,29 +337,7 @@ public class BloomEffectUtil {
 
         Framebuffer fbo = mc.getFramebuffer();
 
-        if (bloomFBO == null ||
-                bloomFBO.framebufferWidth != fbo.framebufferWidth ||
-                bloomFBO.framebufferHeight != fbo.framebufferHeight ||
-                (fbo.isStencilEnabled() && !bloomFBO.isStencilEnabled())) {
-            if (bloomFBO == null) {
-                bloomFBO = new Framebuffer(fbo.framebufferWidth, fbo.framebufferHeight, false);
-                bloomFBO.setFramebufferColor(0, 0, 0, 0);
-            } else {
-                bloomFBO.createBindFramebuffer(fbo.framebufferWidth, fbo.framebufferHeight);
-            }
-
-            if (fbo.isStencilEnabled() && !bloomFBO.isStencilEnabled()) {
-                bloomFBO.enableStencil();
-            }
-
-            if (DepthTextureUtil.isLastBind() && DepthTextureUtil.isUseDefaultFBO()) {
-                RenderUtil.hookDepthTexture(bloomFBO, DepthTextureUtil.framebufferDepthTexture);
-            } else {
-                RenderUtil.hookDepthBuffer(bloomFBO, fbo.depthBuffer);
-            }
-
-            bloomFBO.setFramebufferFilter(GL11.GL_LINEAR);
-        }
+        bloomFBO = prepareFBO(bloomFBO, fbo);
 
         GlStateManager.depthMask(true);
         fbo.bindFramebuffer(true);
@@ -380,6 +360,9 @@ public class BloomEffectUtil {
         // fast render bloom layer to main fbo
         bloomFBO.bindFramebufferTexture();
         Shaders.renderFullImageInFBO(fbo, Shaders.IMAGE_F, null);
+
+        // The translucent layer may write depth and would hide everything behind glass, so draw the masks first
+        renderCustomBloomMasks(fbo, context);
 
         // reset transparent layer render state and render
         OpenGlHelper.glBindFramebuffer(OpenGlHelper.GL_FRAMEBUFFER, fbo.framebufferObject);
@@ -427,34 +410,21 @@ public class BloomEffectUtil {
         // ********** render custom bloom ************
 
         if (!BLOOM_RENDERS.isEmpty()) {
-            BufferBuilder buffer = Tessellator.getInstance().getBuffer();
-            // fix z-fighting
-            GlStateManager.doPolygonOffset(-3.0F, -3.0F);
-            GlStateManager.enablePolygonOffset();
-            for (var e : BLOOM_RENDERS.entrySet()) {
-                BloomRenderKey key = e.getKey();
-                List<BloomRenderTicket> list = e.getValue();
-
-                GlStateManager.depthMask(true);
-
-                bloomFBO.framebufferClear();
-                bloomFBO.bindFramebuffer(true);
-
-                draw(buffer, context, list);
-
-                GlStateManager.depthMask(false);
+            int index = 0;
+            for (BloomRenderKey key : BLOOM_RENDERS.keySet()) {
+                Framebuffer maskFBO = MASK_FBOS.get(index++);
 
                 // blend bloom + transparent
                 fbo.bindFramebufferTexture();
                 GlStateManager.enableBlend();
                 GlStateManager.blendFunc(GL11.GL_DST_ALPHA, GL11.GL_ZERO);
-                Shaders.renderFullImageInFBO(bloomFBO, Shaders.IMAGE_F, null);
+                Shaders.renderFullImageInFBO(maskFBO, Shaders.IMAGE_F, null);
                 GlStateManager.blendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA);
 
                 switch (key.bloomType) {
-                    case GAUSSIAN -> BloomEffect.renderLOG(bloomFBO, fbo);
-                    case UNITY -> BloomEffect.renderUnity(bloomFBO, fbo);
-                    case UNREAL -> BloomEffect.renderUnreal(bloomFBO, fbo);
+                    case GAUSSIAN -> BloomEffect.renderLOG(maskFBO, fbo);
+                    case UNITY -> BloomEffect.renderUnity(maskFBO, fbo);
+                    case UNREAL -> BloomEffect.renderUnreal(maskFBO, fbo);
                     default -> {
                         GlStateManager.disableBlend();
                         continue;
@@ -465,12 +435,54 @@ public class BloomEffectUtil {
                 GlStateManager.disableBlend();
                 Shaders.renderFullImageInFBO(fbo, Shaders.IMAGE_F, null);
             }
-            GlStateManager.doPolygonOffset(0.0F, 0.0F);
-            GlStateManager.disablePolygonOffset();
             postDraw();
         }
 
         return result;
+    }
+
+    private static Framebuffer prepareFBO(@Nullable Framebuffer target, Framebuffer fbo) {
+        if (target == null) {
+            target = new Framebuffer(fbo.framebufferWidth, fbo.framebufferHeight, false);
+            target.setFramebufferColor(0, 0, 0, 0);
+            target.setFramebufferFilter(GL11.GL_LINEAR);
+        } else if (target.framebufferWidth != fbo.framebufferWidth ||
+                target.framebufferHeight != fbo.framebufferHeight) {
+            target.createBindFramebuffer(fbo.framebufferWidth, fbo.framebufferHeight);
+            target.setFramebufferFilter(GL11.GL_LINEAR);
+        }
+
+        if (fbo.isStencilEnabled() && !target.isStencilEnabled()) {
+            target.enableStencil();
+            target.setFramebufferFilter(GL11.GL_LINEAR);
+        }
+
+        // The depth attachment of the main framebuffer can be replaced at any time
+        RenderUtil.shareDepth(fbo, target);
+        return target;
+    }
+
+    private static void renderCustomBloomMasks(Framebuffer fbo, EffectRenderContext context) {
+        if (BLOOM_RENDERS.isEmpty()) return;
+
+        BufferBuilder buffer = Tessellator.getInstance().getBuffer();
+        // fix z-fighting
+        GlStateManager.doPolygonOffset(-3.0F, -3.0F);
+        GlStateManager.enablePolygonOffset();
+        GlStateManager.depthMask(true);
+        int index = 0;
+        for (List<BloomRenderTicket> list : BLOOM_RENDERS.values()) {
+            if (index == MASK_FBOS.size()) MASK_FBOS.add(null);
+            Framebuffer maskFBO = prepareFBO(MASK_FBOS.get(index), fbo);
+            MASK_FBOS.set(index++, maskFBO);
+
+            maskFBO.framebufferClear();
+            maskFBO.bindFramebuffer(true);
+            draw(buffer, context, list);
+        }
+        GlStateManager.depthMask(false);
+        GlStateManager.doPolygonOffset(0.0F, 0.0F);
+        GlStateManager.disablePolygonOffset();
     }
 
     private static void preDraw() {

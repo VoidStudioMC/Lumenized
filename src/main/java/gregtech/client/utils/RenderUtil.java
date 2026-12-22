@@ -52,6 +52,24 @@ public class RenderUtil {
     }
 
     /**
+     * Attaches the depth buffer that {@code source} is using right now to {@code target}. The attachment is read from
+     * OpenGL, because other mods (e.g. Distant Horizons) replace the vanilla depth renderbuffer with a texture.
+     */
+    public static void shareDepth(Framebuffer source, Framebuffer target) {
+        OpenGlHelper.glBindFramebuffer(OpenGlHelper.GL_FRAMEBUFFER, source.framebufferObject);
+        int type = GL30.glGetFramebufferAttachmentParameteri(GL30.GL_FRAMEBUFFER, GL30.GL_DEPTH_ATTACHMENT,
+                GL30.GL_FRAMEBUFFER_ATTACHMENT_OBJECT_TYPE);
+        if (type == GL11.GL_NONE) return;
+        int name = GL30.glGetFramebufferAttachmentParameteri(GL30.GL_FRAMEBUFFER, GL30.GL_DEPTH_ATTACHMENT,
+                GL30.GL_FRAMEBUFFER_ATTACHMENT_OBJECT_NAME);
+        if (type == GL11.GL_TEXTURE) {
+            hookDepthTexture(target, name);
+        } else {
+            hookDepthBuffer(target, name);
+        }
+    }
+
+    /**
      * Makes given BakedQuad emissive; specifically, it makes a new UnpackedBakedQuad with
      * constant lightmap coordination and {@code applyDiffuseLighting} set to {@code false}.
      * The other properties, such as textures, tint color and other vertex data will be copied from
