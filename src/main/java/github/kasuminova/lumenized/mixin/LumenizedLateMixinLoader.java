@@ -13,6 +13,8 @@ public class LumenizedLateMixinLoader implements ILateMixinLoader {
 
     static {
         addModdedMixinCFG("mixins.lumenized_modularrouters.json", "modularrouters");
+        addModdedMixinCFG("mixins.lumenized_vintagium.json", "vintagium");
+        addModdedMixinCFG("mixins.lumenized_nothirium.json", "nothirium");
     }
 
     @Override

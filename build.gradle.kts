@@ -7,12 +7,12 @@ plugins {
     id("maven-publish")
     id("org.jetbrains.gradle.plugin.idea-ext") version "1.1.7"
     id("eclipse")
-    id("com.gtnewhorizons.retrofuturagradle") version "1.3.19"
+    id("com.gtnewhorizons.retrofuturagradle") version "1.4.8"
 }
 
 // Project properties
 group = "github.kasuminova.lumenized"
-version = "1.0.3"
+version = "1.0.4"
 
 // Set the toolchain version to decouple the Java we run Gradle with from the Java used to compile and run the mod
 java {
@@ -164,7 +164,7 @@ repositories {
     }
     maven {
         name = "GTNH Maven"
-        url = uri("http://jenkins.usrv.eu:8081/nexus/content/groups/public/")
+        url = uri("https://nexus.gtnewhorizons.com/repository/public/")
         isAllowInsecureProtocol = true
     }
 }
@@ -204,6 +204,7 @@ dependencies {
     implementation(rfg.deobf("curse.maven:chisel-235279:2915375")) // For testing
     implementation(rfg.deobf("curse.maven:ctm-267602:2915363")) // Required
     compileOnly(rfg.deobf("curse.maven:modular-routers-250294:2954953")) // Bug Fixes
+    compileOnly(rfg.deobf("jellysquid:vintagium-mc1.12.2:0.1")) // Bug Fixes
 }
 
 idea {

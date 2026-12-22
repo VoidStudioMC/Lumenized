@@ -35,5 +35,5 @@ public class MixinEntityRenderer {
         BloomEffectUtil.renderBloomBlockLayer(renderglobal, BlockRenderLayer.TRANSLUCENT, partialTicks, pass, entity);
         BloomEffectUtil.restoreCommonGlStates();
     }
-    
+
 }
